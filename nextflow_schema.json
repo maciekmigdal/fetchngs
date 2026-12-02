@@ -69,6 +69,19 @@
                     "fa_icon": "fas fa-fast-forward",
                     "description": "Only download metadata for public data database ids and don't download the FastQ files."
                 },
+                "fastq_r1_suffix": {
+                    "type": "string",
+                    "pattern": "^_?[A-Za-z0-9]+$",
+                    "fa_icon": "fas fa-dna",
+                    "description": "Suffix of the ENA file to use as Read 1 for runs with more than two FastQ files, e.g. '_2'.",
+                    "help_text": "Only used with '--download_method ftp'. Must be given together with '--fastq_r2_suffix'. Selected files are still saved as '<id>_1.fastq.gz' and '<id>_2.fastq.gz'. Without it, the last two files ENA lists must be '_1' and '_2'."
+                },
+                "fastq_r2_suffix": {
+                    "type": "string",
+                    "pattern": "^_?[A-Za-z0-9]+$",
+                    "fa_icon": "fas fa-dna",
+                    "description": "Suffix of the ENA file to use as Read 2, e.g. '_3'. Requires '--fastq_r1_suffix'."
+                },
                 "dbgap_key": {
                     "type": "string",
                     "fa_icon": "fas fa-address-card",

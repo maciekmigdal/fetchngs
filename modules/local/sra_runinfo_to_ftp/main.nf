@@ -15,8 +15,12 @@ process SRA_RUNINFO_TO_FTP {
     tuple val("${task.process}"), val('python'), eval('python --version | sed "s/Python //g"'), emit: versions_python, topic: versions
 
     script:
+    def reads = params.fastq_r1_suffix && params.fastq_r2_suffix
+        ? "--r1-suffix ${params.fastq_r1_suffix} --r2-suffix ${params.fastq_r2_suffix}"
+        : ''
     """
     sra_runinfo_to_ftp.py \\
+        ${reads} \\
         ${runinfo.join(',')} \\
         ${runinfo.toString().tokenize(".")[0]}.runinfo_ftp.tsv
     """

@@ -29,6 +29,18 @@ def parse_args(args=None):
         help="Output file containing paths to download FastQ files along with their associated md5sums.",
     )
     parser.add_argument(
+        "--r1-suffix",
+        default=None,
+        help="Suffix (before '.fastq.gz') of the ENA file to use as Read 1, e.g. '_2'. "
+        "Needed for runs with more than two FastQ files (e.g. 10x: index + R1 + R2). "
+        "Must be given together with --r2-suffix.",
+    )
+    parser.add_argument(
+        "--r2-suffix",
+        default=None,
+        help="Suffix (before '.fastq.gz') of the ENA file to use as Read 2, e.g. '_3'.",
+    )
+    parser.add_argument(
         "-l",
         "--log-level",
         help="The desired log level (default WARNING).",
@@ -42,7 +54,30 @@ def valid_fastq_extension(fastq):
     return fastq.endswith("fastq.gz")
 
 
-def parse_sra_runinfo(file_in):
+def select_reads_by_suffix(row, r1_suffix, r2_suffix):
+    """Pick the Read 1 / Read 2 file (and md5) from ENA's file list by their suffix.
+
+    ENA lists every file of a run, e.g. SRRX_1.fastq.gz;SRRX_2.fastq.gz;SRRX_3.fastq.gz for a 10x
+    run with an index read. Which of them are the biological reads depends on the dataset, so the
+    submitter names them explicitly.
+    """
+    fq_files = row["fastq_ftp"].split(";")
+    fq_md5 = row["fastq_md5"].split(";")
+    if len(fq_files) != len(fq_md5):
+        raise RuntimeError(f"Run {row['run_accession']}: {len(fq_files)} FastQ files but {len(fq_md5)} md5 sums.")
+    picked = []
+    for suffix in (r1_suffix, r2_suffix):
+        hits = [i for i, f in enumerate(fq_files) if f.endswith(f"{suffix}.fastq.gz")]
+        if len(hits) != 1:
+            raise RuntimeError(
+                f"Run {row['run_accession']}: expected exactly one file ending '{suffix}.fastq.gz', "
+                f"found {len(hits)} in {fq_files}."
+            )
+        picked.append(hits[0])
+    return [fq_files[i] for i in picked], [fq_md5[i] for i in picked]
+
+
+def parse_sra_runinfo(file_in, r1_suffix=None, r2_suffix=None):
     runinfo = {}
     columns = [
         "run_accession",
@@ -67,9 +102,21 @@ def parse_sra_runinfo(file_in):
         for row in reader:
             db_id = row["experiment_accession"]
             if row["fastq_ftp"]:
-                fq_files = row["fastq_ftp"].split(";")[-2:]
-                fq_md5 = row["fastq_md5"].split(";")[-2:]
-                if len(fq_files) == 1:
+                if r1_suffix:
+                    fq_files, fq_md5 = select_reads_by_suffix(row, r1_suffix, r2_suffix)
+                else:
+                    fq_files = row["fastq_ftp"].split(";")[-2:]
+                    fq_md5 = row["fastq_md5"].split(";")[-2:]
+                if r1_suffix:
+                    # Explicitly selected reads: the names are not _1/_2, so skip that check.
+                    sample = {
+                        "fastq_1": fq_files[0],
+                        "fastq_2": fq_files[1],
+                        "md5_1": fq_md5[0],
+                        "md5_2": fq_md5[1],
+                        "single_end": "false",
+                    }
+                elif len(fq_files) == 1:
                     assert fq_files[0].endswith(".fastq.gz"), f"Unexpected FastQ file format {file_in.name}."
                     if row["library_layout"] != "SINGLE":
                         logger.warning(f"The library layout '{row['library_layout']}' should be " f"'SINGLE'.")
@@ -117,11 +164,11 @@ def parse_sra_runinfo(file_in):
     return runinfo, header + extensions
 
 
-def sra_runinfo_to_ftp(files_in, file_out):
+def sra_runinfo_to_ftp(files_in, file_out, r1_suffix=None, r2_suffix=None):
     samplesheet = {}
     header = []
     for file_in in files_in:
-        runinfo, sample_header = parse_sra_runinfo(file_in)
+        runinfo, sample_header = parse_sra_runinfo(file_in, r1_suffix, r2_suffix)
         header.append(sample_header)
         for db_id, rows in runinfo.items():
             if db_id not in samplesheet:
@@ -154,8 +201,11 @@ def main(args=None):
         if not path.is_file():
             logger.critical(f"The given input file {path} was not found!")
             sys.exit(1)
+    if bool(args.r1_suffix) != bool(args.r2_suffix):
+        logger.critical("--r1-suffix and --r2-suffix must be given together.")
+        sys.exit(1)
     args.file_out.parent.mkdir(parents=True, exist_ok=True)
-    sra_runinfo_to_ftp(files, args.file_out)
+    sra_runinfo_to_ftp(files, args.file_out, args.r1_suffix, args.r2_suffix)
 
 
 if __name__ == "__main__":
